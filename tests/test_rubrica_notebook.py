@@ -68,11 +68,17 @@ def test_unica_celda_de_imports_sin_paquetes_sin_usar() -> None:
     assert "RANDOM_SEED = 42" in celdas_codigo[0].source
 
     # Verificar que cada símbolo importado se utilice efectivamente en el resto del notebook
+    lineas_import: set[int] = set()
+    arbol_celda_cero = ast.parse(celdas_codigo[0].source)
+    for nodo in ast.walk(arbol_celda_cero):
+        if isinstance(nodo, (ast.Import, ast.ImportFrom)) and nodo.end_lineno is not None:
+            lineas_import.update(range(nodo.lineno, nodo.end_lineno + 1))
+
     codigo_posterior = "\n\n".join(c.source for c in celdas_codigo[1:])
     codigo_celda_cero_sin_imports = "\n".join(
         linea
-        for linea in celdas_codigo[0].source.splitlines()
-        if not linea.strip().startswith(("import ", "from ")) and not linea.strip().startswith((")", "("))
+        for num_linea, linea in enumerate(celdas_codigo[0].source.splitlines(), start=1)
+        if num_linea not in lineas_import
     )
     universo_uso = codigo_celda_cero_sin_imports + "\n" + codigo_posterior
 
