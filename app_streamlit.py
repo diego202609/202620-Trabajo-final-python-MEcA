@@ -27,6 +27,7 @@ from src.visualizacion import (
     graficar_concentracion_hhi,
     graficar_contratacion_directa_entidades,
     graficar_distribucion_franjas_cuantia,
+    graficar_ejecucion_por_anio,
     graficar_evolucion_tasa_ejecucion,
     graficar_planeado_vs_ejecutado_entidad,
     graficar_rubro5_antes_despues_ipc,
@@ -82,7 +83,7 @@ def formatear_mm(valor_cop: float) -> str:
 
 
 def renderizar_app() -> None:
-    """Construye la interfaz interactiva completa de A contra(luz)."""
+    """Construye el tablero ejecutivo interactivo de A contra(luz)."""
     datos = cargar_contratos_dashboard()
     df_resumen: pd.DataFrame = datos["resumen"]  # type: ignore[assignment]
     df_mod: pd.DataFrame = datos["modalidades"]  # type: ignore[assignment]
@@ -112,17 +113,17 @@ def renderizar_app() -> None:
     modo_precios = st.sidebar.radio(
         "Expresión monetaria:",
         options=[
-            "COP constantes de 2025 (IPC DANE — Mejora IA)",
-            "COP corrientes (nominales)",
+            "Pesos constantes de 2025 (ajustados por inflación IPC DANE)",
+            "Pesos corrientes (valores nominales de cada año)",
         ],
         index=0,
     )
-    usar_constantes_2025 = modo_precios.startswith("COP constantes")
+    usar_constantes_2025 = modo_precios.startswith("Pesos constantes")
 
     modo_paa = st.sidebar.radio(
-        "Base presupuestal del PAA:",
+        "Base del Plan Anual de Adquisiciones (PAA):",
         options=[
-            "Ajustada (sin cuasi-duplicado atípico >= $50.000M)",
+            "Ajustada (sin cuasi-duplicado atípico >= $50.000 millones)",
             "Bruta publicada en SECOP II",
         ],
         index=0,
@@ -131,7 +132,7 @@ def renderizar_app() -> None:
 
     st.sidebar.markdown("---")
     st.sidebar.caption(
-        "**Grupo 3 — Taller de Python (Uniandes 2026-II)**\n\n"
+        "**Grupo 3 — Trabajo final de Python (Uniandes 2026-II)**\n\n"
         "- Diego Andrés Niño Estupiñán (`201719748`)\n"
         "- Juan Sebastián Puerto Sanz (`201532975`)\n"
         "- Nathalia Alexandra Acero Pérez (`202524470`)"
@@ -161,10 +162,11 @@ def renderizar_app() -> None:
     # --- Encabezado e hilo conductor ---
     st.title("A contra(luz): análisis y veeduría de la contratación pública en Colombia")
     st.markdown(
-        "**Pregunta de investigación:** *¿Qué tanto se desvía la contratación ejecutada en SECOP II "
-        "frente a lo planeado en el Plan Anual de Adquisiciones (PAA) entre 2022 y 2025 en seis entidades "
-        "nacionales del nivel central (`ANCP`, `MinHacienda`, `MinAmbiente`, `MinEducación`, `MinCulturas` "
-        "y `DNP`), y en qué entidades, modalidades, proveedores o segmentos UNSPSC se concentra dicha desviación?*"
+        "**Pregunta central:** *¿Qué tanto se desvía la contratación ejecutada en el Sistema Electrónico para la "
+        "Contratación Pública (SECOP II) frente a lo planeado en el Plan Anual de Adquisiciones (PAA) entre 2022 y 2025 "
+        "en seis entidades nacionales del nivel central (`ANCP`, `MinHacienda`, `MinAmbiente`, `MinEducación`, "
+        "`MinCulturas` y `DNP`), y en qué entidades, modalidades, proveedores o categorías de bienes y servicios se "
+        "concentra dicha desviación?*"
     )
 
     # --- Tarjetas KPI dinámicas ---
@@ -203,23 +205,21 @@ def renderizar_app() -> None:
     )
     k3.metric("Tasa de ejecución acumulada", f"{tasa_global:.1f}%")
     k4.metric("Peso contratación directa ($)", f"{peso_directa_val:.1f}%")
-    k5.metric("Índice de Duncan promedio", f"{duncan_medio:.1f}%")
+    k5.metric("Reasignación sectorial (Duncan)", f"{duncan_medio:.1f}%")
 
-    # --- Pestañas temáticas ---
+    # --- 4 Vistas tipo Dashboard Ejecutivo ---
     tabs = st.tabs(
         [
-            "📊 1. Planeado vs. Ejecutado",
-            "⚖️ 2. Modalidades y Directa",
-            "🏢 3. Proveedores y HHI",
-            "🧩 4. Segmentos UNSPSC",
-            "🔍 5. Calidad y Franjas de Cuantía",
-            "🤖 6. Mejoras con IA (Rubro 5)",
+            "📊 1. Vista General Ejecutiva",
+            "🏢 2. Proveedores, HHI y Sectores (UNSPSC)",
+            "🔍 3. Calidad de Datos y Cuantías",
+            "🤖 4. Mejoras con IA: Inflación y Duncan (Rubro 5)",
         ]
     )
 
     with tabs[0]:
-        c_izq, c_der = st.columns(2)
-        with c_izq:
+        f1_izq, f1_der = st.columns(2)
+        with f1_izq:
             st.plotly_chart(
                 graficar_planeado_vs_ejecutado_entidad(
                     filtro_res,
@@ -228,80 +228,181 @@ def renderizar_app() -> None:
                 ),
                 width="stretch",
             )
-        with c_der:
+            st.markdown(
+                "**Hallazgo por entidad:** La brecha agregada no es uniforme; mientras **MinCulturas (`100,4%`)** y "
+                "**DNP (`90,8%`)** ejecutan montos cercanos a su plan anual, **ANCP (`52,6%`)** y **MinHacienda (`58,3%`)** "
+                "muestran las mayores subejecuciones relativas frente al presupuesto planeado."
+            )
+        with f1_der:
+            st.plotly_chart(
+                graficar_ejecucion_por_anio(
+                    filtro_res,
+                    usar_base_ajustada=usar_base_ajustada,
+                    usar_precios_constantes_2025=usar_constantes_2025,
+                ),
+                width="stretch",
+            )
+            st.markdown(
+                "**Hallazgo por año:** En 2023 se observa el pico más alto de contratación de la muestra (`$2.880 MM` corrientes; "
+                "`$3.184 MM` constantes de 2025), impulsado por convenios de infraestructura educativa y capitalizaciones, "
+                "mientras que 2024 exhibe la mayor brecha relativa frente a lo planeado (`73%`)."
+            )
+
+        f2_izq, f2_der = st.columns(2)
+        with f2_izq:
             st.plotly_chart(
                 graficar_evolucion_tasa_ejecucion(filtro_res, usar_base_ajustada=usar_base_ajustada),
                 width="stretch",
             )
-        st.caption(
-            "Lectura económica: las tasas anuales > 100% obedecen al carácter indicativo y modificable del PAA "
-            "(Decreto 1082/2015), a contratos plurianuales con vigencias futuras cuyo valor total se registra "
-            "al firmarse y a traslados/adiciones presupuestales (Ley 80/1993, art. 40)."
-        )
-        st.download_button(
-            "⬇️ Descargar resumen Entidad × Año filtrado (CSV)",
-            data=filtro_res.to_csv(index=False).encode("utf-8"),
-            file_name="resumen_entidad_anio_filtrado.csv",
-            mime="text/csv",
-        )
+            st.markdown(
+                "**Por qué hay tasas superiores al 100%:** El Plan Anual de Adquisiciones es indicativo y modificable "
+                "(Decreto 1082 de 2015). Además, en SECOP II un contrato financiado con **vigencias futuras** registra su "
+                "valor plurianual completo en el año de firma, lo que se suma a adiciones legales (Ley 80 de 1993, art. 40) "
+                "y traslados presupuestales."
+            )
+        with f2_der:
+            st.plotly_chart(graficar_contratacion_directa_entidades(filtro_res), width="stretch")
+            st.markdown(
+                "**Conteo vs. dinero en contratación directa:** Aunque cerca del 91,5% de los contratos se firman de manera "
+                "directa (principalmente prestación de servicios profesionales), al medir por pesos comprometidos las "
+                "licitaciones y selecciones competitivas recuperan protagonismo en **MinHacienda** (`37,2%` directa) y "
+                "**MinCulturas** (`46,8%` directa)."
+            )
+
+        st.subheader("Detalle por modalidad de contratación y resumen anual")
+        col_t1, col_t2 = st.columns([1.15, 1])
+        with col_t1:
+            resumen_mod = (
+                filtro_mod.groupby("modalidad_homologada", as_index=False)
+                .agg(
+                    items_paa=("items_paa", "sum"),
+                    planeado_mm=("valor_paa_ajustado_cop", lambda s: round(float(s.sum()) / 1e9, 2)),
+                    contratos_ejec=("n_contratos_con_cuantia", "sum"),
+                    ejecutado_mm=("valor_ejecutado_cop", lambda s: round(float(s.sum()) / 1e9, 2)),
+                )
+                .sort_values("ejecutado_mm", ascending=False)
+                .rename(
+                    columns={
+                        "modalidad_homologada": "Modalidad de contratación",
+                        "items_paa": "Ítems planeados (PAA)",
+                        "planeado_mm": "Planeado ($ MM)",
+                        "contratos_ejec": "Contratos ejecutados",
+                        "ejecutado_mm": "Ejecutado ($ MM)",
+                    }
+                )
+            )
+            st.dataframe(resumen_mod, width="stretch", hide_index=True)
+            st.caption(
+                "Lectura de modalidades: la Contratación directa concentra el 65,1% del valor ejecutado, seguida por "
+                "Régimen especial (15,4%) y Licitación pública / Acuerdos Marco de Precios (10,6%)."
+            )
+        with col_t2:
+            tabla_anual_vista = (
+                filtro_res[
+                    [
+                        "sigla_entidad",
+                        "anio",
+                        "pct_ejecucion_sobre_vigencia_sin_dup",
+                        "pct_valor_contratacion_directa",
+                        "hhi_proveedores",
+                        "duncan_pct",
+                    ]
+                ]
+                .sort_values(["anio", "sigla_entidad"], ascending=[False, True])
+                .rename(
+                    columns={
+                        "sigla_entidad": "Entidad",
+                        "anio": "Año",
+                        "pct_ejecucion_sobre_vigencia_sin_dup": "Ejecución PAA (%)",
+                        "pct_valor_contratacion_directa": "Directa en $ (%)",
+                        "hhi_proveedores": "Índice HHI",
+                        "duncan_pct": "Reasignación Duncan (%)",
+                    }
+                )
+            )
+            st.dataframe(tabla_anual_vista, width="stretch", hide_index=True)
+            st.download_button(
+                "⬇️ Descargar resumen Entidad × Año filtrado (CSV)",
+                data=filtro_res.to_csv(index=False).encode("utf-8"),
+                file_name="resumen_entidad_anio_filtrado.csv",
+                mime="text/csv",
+            )
 
     with tabs[1]:
-        st.plotly_chart(graficar_contratacion_directa_entidades(filtro_res), width="stretch")
-        st.caption(
-            "Hallazgo clave: la contratación directa concentra más del 90% del número de contratos por la "
-            "contratación masiva de servicios profesionales, pero su peso en dinero cae sustancialmente en "
-            "entidades que licitan seguros, tecnología o infraestructura."
-        )
-        resumen_mod = (
-            filtro_mod.groupby("modalidad_homologada", as_index=False)
-            .agg(
-                items_paa=("items_paa", "sum"),
-                planeado_mm=("valor_paa_ajustado_cop", lambda s: round(float(s.sum()) / 1e9, 2)),
-                contratos_ejec=("n_contratos_con_cuantia", "sum"),
-                ejecutado_mm=("valor_ejecutado_cop", lambda s: round(float(s.sum()) / 1e9, 2)),
+        c_hhi, c_unspsc = st.columns([1, 1.15])
+        with c_hhi:
+            st.plotly_chart(graficar_concentracion_hhi(filtro_conc), width="stretch")
+            st.markdown(
+                "**Hallazgo de concentración (Índice Herfindahl-Hirschman, HHI):** Bajo los umbrales estándar de competencia "
+                "(< 1.500 baja, 1.500–2.500 moderada, > 2.500 alta), **22 de las 24 combinaciones entidad-año** operan sin "
+                "concentración excesiva. Los dos picos de 2023 (**MinEducación** con `HHI = 5.714,7` y **MinAmbiente** con "
+                "`HHI = 2.716,2`) responden a grandes convenios con entidades articuladoras públicas y multilaterales (**FINDETER** y **PNUD**)."
             )
-            .sort_values("ejecutado_mm", ascending=False)
-        )
-        st.dataframe(resumen_mod, width="stretch", hide_index=True)
+        with c_unspsc:
+            top_n_seg = st.slider("Número de segmentos del Clasificador UNSPSC a mostrar:", 5, 15, 10)
+            st.plotly_chart(
+                graficar_top_brechas_unspsc(
+                    filtro_seg,
+                    top_n=top_n_seg,
+                    usar_precios_constantes_2025=usar_constantes_2025,
+                ),
+                width="stretch",
+            )
+            st.markdown(
+                "**Hallazgo sectorial (Clasificador de Bienes y Servicios — UNSPSC):** La subejecución se concentra en "
+                "servicios profesionales y de gestión (`80`) y servicios financieros y de seguros (`84`), mientras que la "
+                "ejecución supera lo planeado en construcción y edificación (`72`) y servicios educativos (`86`), señal de "
+                "recomposición presupuestal hacia ejecución misional."
+            )
 
-    with tabs[2]:
-        st.plotly_chart(graficar_concentracion_hhi(filtro_conc), width="stretch")
-        st.caption(
-            "Referencia estándar antimonopolio (DOJ/FTC y SIC): 22 de las 24 celdas entidad-año operan en baja "
-            "concentración (< 1.500). Los dos picos > 2.500 (MinEducación 2023 con FINDETER y MinAmbiente 2023 "
-            "con PNUD) corresponden a convenios con banca de desarrollo y cooperación internacional."
-        )
+        st.subheader("Top 10 contratistas adjudicados por entidad (2022–2025)")
         entidad_prov = st.selectbox(
-            "Inspeccionar Top 10 contratistas adjudicados (2022–2025) por entidad:",
+            "Selecciona la entidad para inspeccionar sus mayores contratistas:",
             options=entidades_sel,
         )
         sub_prov = df_top_prov[df_top_prov["sigla_entidad"] == entidad_prov].copy()
         sub_prov["valor_total_mm"] = (sub_prov["valor_total_cop"] / 1e9).round(2)
+        tabla_prov_vista = sub_prov[
+            [
+                "ranking_entidad",
+                "nombre_proveedor",
+                "n_contratos",
+                "anios_activos",
+                "valor_total_mm",
+                "participacion_entidad_pct",
+                "modalidad_frecuente",
+            ]
+        ].rename(
+            columns={
+                "ranking_entidad": "Puesto",
+                "nombre_proveedor": "Proveedor adjudicado",
+                "n_contratos": "Contratos",
+                "anios_activos": "Años activos",
+                "valor_total_mm": "Valor total ($ MM)",
+                "participacion_entidad_pct": "Participación (%)",
+                "modalidad_frecuente": "Modalidad frecuente",
+            }
+        )
         st.dataframe(
-            sub_prov[
-                [
-                    "ranking_entidad",
-                    "nombre_proveedor",
-                    "n_contratos",
-                    "anios_activos",
-                    "valor_total_mm",
-                    "participacion_entidad_pct",
-                    "modalidad_frecuente",
-                ]
-            ],
+            tabla_prov_vista,
             width="stretch",
             hide_index=True,
+            column_config={
+                "Proveedor adjudicado": st.column_config.TextColumn("Proveedor adjudicado", width="large"),
+                "Valor total ($ MM)": st.column_config.NumberColumn("Valor total ($ MM)", format="$%.2f MM"),
+                "Participación (%)": st.column_config.NumberColumn("Participación (%)", format="%.2f%%"),
+            },
         )
-
-    with tabs[3]:
-        top_n_seg = st.slider("Número de segmentos UNSPSC principales a visualizar:", 5, 15, 10)
-        st.plotly_chart(
-            graficar_top_brechas_unspsc(
-                filtro_seg,
-                top_n=top_n_seg,
-                usar_precios_constantes_2025=usar_constantes_2025,
-            ),
-            width="stretch",
+        prov_sel = st.selectbox(
+            "Ver ficha completa de un proveedor (sin recorte de nombre):",
+            options=tabla_prov_vista["Proveedor adjudicado"].tolist(),
+        )
+        fila_sel = tabla_prov_vista[tabla_prov_vista["Proveedor adjudicado"] == prov_sel].iloc[0]
+        st.info(
+            f"**Puesto #{int(fila_sel['Puesto'])} — {fila_sel['Proveedor adjudicado']}**: "
+            f"`{int(fila_sel['Contratos'])}` contrato(s) en `{int(fila_sel['Años activos'])}` año(s) activo(s), "
+            f"por **`${fila_sel['Valor total ($ MM)']:,.2f} MM`** (`{fila_sel['Participación (%)']:.2f}%` del gasto "
+            f"de {entidad_prov}), mediante **{fila_sel['Modalidad frecuente']}**."
         )
         st.download_button(
             "⬇️ Descargar brechas por Segmento UNSPSC (CSV)",
@@ -310,25 +411,25 @@ def renderizar_app() -> None:
             mime="text/csv",
         )
 
-    with tabs[4]:
+    with tabs[2]:
         a_paa = auditoria.get("paa_detalle", {})
         a_cont = auditoria.get("contratos_secop2", {})
         m1, m2, m3, m4 = st.columns(4)
         m1.metric(
-            "Match UNSPSC Clase (6d)",
+            "Cruce UNSPSC a Clase (6 dígitos)",
             f"{a_paa.get('tasa_match_unspsc_clase_segmento_pct', 0):.2f}% PAA / "
-            f"{a_cont.get('tasa_match_unspsc_clase_segmento_pct', 0):.2f}% Cont.",
+            f"{a_cont.get('tasa_match_unspsc_clase_segmento_pct', 0):.2f}% Contratos",
         )
         m2.metric(
             "Modalidades PAA rescatadas",
             f"{a_paa.get('items_modalidad_recuperada_de_causal', 0):,} ítems",
         )
         m3.metric(
-            "Contratos sin cuantía / simbólicos",
+            "Contratos en $0 o cuantía simbólica",
             f"{a_cont.get('contratos_sin_cuantia_cero', 0):,} marcados",
         )
         m4.metric(
-            "Cuasi-duplicado PAA detectado",
+            "Cuasi-duplicado PAA controlado",
             f"{a_paa.get('posibles_duplicados_atipicos_50mm', 0)} ($333,54 MM)",
         )
 
@@ -341,12 +442,92 @@ def renderizar_app() -> None:
             graficar_distribucion_franjas_cuantia(df_franjas, sigla_entidad=alcance_franja),
             width="stretch",
         )
+        sub_franjas = df_franjas[df_franjas["sigla_entidad"] == alcance_franja].copy()
+        sub_franjas["valor_mm"] = (sub_franjas["valor_total_cop"] / 1e9).round(2)
+        st.dataframe(
+            sub_franjas[
+                [
+                    "franja_cuantia",
+                    "regla_cop",
+                    "tratamiento_limpieza",
+                    "n_contratos",
+                    "pct_contratos",
+                    "valor_mm",
+                    "pct_valor",
+                    "modalidad_predominante",
+                ]
+            ].rename(
+                columns={
+                    "franja_cuantia": "Franja de cuantía",
+                    "regla_cop": "Regla en pesos (COP)",
+                    "tratamiento_limpieza": "Tratamiento en limpieza",
+                    "n_contratos": "Número de contratos",
+                    "pct_contratos": "% Contratos",
+                    "valor_mm": "Valor total ($ MM)",
+                    "pct_valor": "% Dinero",
+                    "modalidad_predominante": "Modalidad predominante",
+                }
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+        st.markdown(
+            "**Hallazgo de calidad y asimetría contractual:** No existen contratos negativos; los `951` registros en `$0` "
+            "son principalmente **Acuerdos Marco de Precios** de Colombia Compra Eficiente (donde el gasto real ocurre luego "
+            "en órdenes de compra) y los `13` valores `<= $1.000 COP` son parámetros simbólicos del sistema. En los "
+            "contratos con cuantía real, **apenas el 2,8% de los contratos (> $1.000 millones) concentra el 75,4% de todo "
+            "el dinero contratado**."
+        )
 
-    with tabs[5]:
-        st.subheader("Extensión metodológica sugerida por IA: Deflactación IPC DANE + Índice de Duncan")
+    with tabs[3]:
+        st.info(
+            "**Guía rápida para leer estas dos gráficas:** "
+            "(1) **Deflactar con el Índice de Precios al Consumidor (IPC) del DANE** significa convertir los pesos de "
+            "`2022, 2023 y 2024` a poder adquisitivo equivalente de **2025** (corrigiendo `+20,8%` de inflación acumulada) "
+            "para no mezclar pesos viejos más valiosos con pesos recientes. "
+            "(2) El **Índice de Disimilitud de Duncan (eje Y)** mide qué porcentaje del dinero ejecutado (`0%` a `100%`) "
+            "tendría que moverse entre categorías del Clasificador UNSPSC para replicar lo planeado; valores **`Y > 20%`** "
+            "alertan que, aunque el monto total parezca cumplirse, hubo una reasignación interna alta entre rubros."
+        )
         st.plotly_chart(graficar_rubro5_antes_despues_ipc(df_rubro5), width="stretch")
+        st.markdown(
+            "**Efecto de la Mejora #1 (Precios constantes 2025):** Al descontar la inflación, la subejecución acumulada "
+            "de las 6 entidades se amplía de `-$1.563,73 MM` nominales a **`-$1.657,48 MM` reales (`-$93,75 MM` ocultos)**, "
+            "y el supuesto estancamiento nominal de **DNP (`-2,4%`)** y **MinAmbiente (`-2,8%`)** se revela como una "
+            "**caída real cercana al `-19,5%`** en su capacidad de compra."
+        )
+
         st.plotly_chart(graficar_rubro5_ejecucion_vs_duncan(filtro_res), width="stretch")
-        st.dataframe(df_rubro5, width="stretch", hide_index=True)
+        st.markdown(
+            "**Efecto de la Mejora #2 (Índice de Duncan):** Queda en evidencia la compensación entre rubros: **MinCulturas** "
+            "aparenta ejecutar casi exactamente su presupuesto total (`100,4%`), pero su Índice de Duncan promedia **`32,1%`** "
+            "(hasta `45,1%` en 2023), y en **MinHacienda** alcanza **`40,3%`** promedio (`55,9%` en 2023)."
+        )
+
+        tabla_r5 = df_rubro5[
+            [
+                "nombre_entidad_corto",
+                "brecha_nominal_mm",
+                "brecha_real_2025_mm",
+                "cambio_brecha_real_vs_nominal_mm",
+                "crecimiento_ejec_nominal_2022_2025_pct",
+                "crecimiento_ejec_real_2022_2025_pct",
+                "duncan_promedio_pct",
+                "duncan_max_pct",
+            ]
+        ].rename(
+            columns={
+                "nombre_entidad_corto": "Entidad / Alcance",
+                "brecha_nominal_mm": "Brecha nominal ($ MM)",
+                "brecha_real_2025_mm": "Brecha real 2025 ($ MM)",
+                "cambio_brecha_real_vs_nominal_mm": "Ajuste inflación ($ MM)",
+                "crecimiento_ejec_nominal_2022_2025_pct": "Crec. nominal 22→25 (%)",
+                "crecimiento_ejec_real_2022_2025_pct": "Crec. real 22→25 (%)",
+                "duncan_promedio_pct": "Duncan promedio (%)",
+                "duncan_max_pct": "Duncan máximo (%)",
+            }
+        )
+        st.dataframe(tabla_r5, width="stretch", hide_index=True)
 
         if rubro5_json:
             with st.expander("Ver Prompt literal enviado a la IA"):

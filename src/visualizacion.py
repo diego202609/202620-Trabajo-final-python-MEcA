@@ -7,6 +7,8 @@ Notebook (`A_contraluz_tutorial.ipynb`), en `app_streamlit.py` y en la Cartilla 
 
 from __future__ import annotations
 
+import textwrap
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -39,26 +41,41 @@ ESTILOS_LINEA = ["solid", "dash", "dot", "dashdot", "longdash", "solid"]
 FUENTE_PIE = "Fuente: elaboración propia con datos de SECOP II y PAA vía datos.gov.co (2022–2025)."
 
 
+def _envolver_etiqueta(texto: str, ancho: int = 38) -> str:
+    """Envuelve etiquetas largas en máximo dos o tres líneas con <br> para evitar recortes en ejes."""
+    return "<br>".join(textwrap.wrap(str(texto), width=ancho))
+
+
 def _aplicar_layout_estandar(
     fig: go.Figure,
     titulo: str,
     subtitulo: str = "",
-    altura: int = 480,
+    altura: int = 500,
+    margen_superior: int = 105,
+    margen_inferior: int = 115,
+    y_fuente: float = -0.24,
 ) -> go.Figure:
-    """Aplica tipografía, fondo blanco limpio y nota de fuente del skill acontraluz-charts."""
+    """Aplica tipografía, fondo blanco limpio y nota de fuente sin superposición entre títulos y ejes."""
     texto_titulo = (
-        f"<b>{titulo}</b><br><span style='font-size:13px;color:{PALETA['gris_neutro']}'>{subtitulo}</span>"
+        f"<b>{titulo}</b><br><span style='font-size:12.5px;color:{PALETA['gris_neutro']}'>{subtitulo}</span>"
         if subtitulo
         else f"<b>{titulo}</b>"
     )
     fig.update_layout(
-        title=dict(text=texto_titulo, x=0.01, xanchor="left", font=dict(size=17, color="#1A202C")),
+        title=dict(
+            text=texto_titulo,
+            x=0.01,
+            y=0.96,
+            xanchor="left",
+            yanchor="top",
+            font=dict(size=16, color="#1A202C"),
+        ),
         font=dict(family="Inter, Arial, sans-serif", size=12, color="#1A202C"),
         plot_bgcolor="white",
         paper_bgcolor="white",
         height=altura,
-        margin=dict(l=60, r=35, t=85, b=80),
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1.0, font=dict(size=12)),
+        margin=dict(l=65, r=40, t=margen_superior, b=margen_inferior),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1.0, font=dict(size=11.5)),
         hoverlabel=dict(bgcolor="white", font_size=12, font_family="Inter, Arial, sans-serif"),
     )
     fig.add_annotation(
@@ -66,10 +83,11 @@ def _aplicar_layout_estandar(
         xref="paper",
         yref="paper",
         x=0.0,
-        y=-0.16,
+        y=y_fuente,
         showarrow=False,
         xanchor="left",
-        font=dict(size=11, color=PALETA["gris_neutro"]),
+        yanchor="top",
+        font=dict(size=10.5, color=PALETA["gris_neutro"]),
     )
     return fig
 
@@ -154,9 +172,12 @@ def graficar_distribucion_franjas_cuantia(
         fig,
         titulo=f"Asimetría estructural por franja de cuantía — {alcance_txt} (2022–2025)",
         subtitulo="En gris claro: cuantías en $0 y simbólicas (<= $1.000 COP) marcadas en la auditoría de calidad",
-        altura=490,
+        altura=510,
+        margen_superior=115,
+        margen_inferior=115,
+        y_fuente=-0.24,
     )
-    fig.update_layout(showlegend=False, margin=dict(l=210, r=95, t=95, b=85))
+    fig.update_layout(showlegend=False, margin=dict(l=215, r=95, t=115, b=115))
     fig.update_xaxes(title_text="% de contratos", range=[0, max(sub["pct_contratos"].max() * 1.32, 25)], gridcolor=PALETA["grilla"], row=1, col=1)
     fig.update_xaxes(title_text="% del valor (COP)", range=[0, max(sub["pct_valor"].max() * 1.35, 25)], gridcolor=PALETA["grilla"], row=1, col=2)
     fig.update_yaxes(autorange="reversed")
@@ -381,6 +402,81 @@ def graficar_concentracion_hhi(df_conc: pd.DataFrame) -> go.Figure:
     return fig
 
 
+def graficar_ejecucion_por_anio(
+    df_resumen: pd.DataFrame,
+    usar_base_ajustada: bool = True,
+    usar_precios_constantes_2025: bool = False,
+) -> go.Figure:
+    """Compara año a año (2022–2025) el presupuesto planeado frente al ejecutado agregado."""
+    if usar_precios_constantes_2025 and "valor_ejecutado_real_2025_cop" in df_resumen.columns:
+        col_paa = (
+            "valor_paa_ajustado_real_2025_cop"
+            if usar_base_ajustada
+            else "valor_paa_vigencia_real_2025_cop"
+        )
+        col_ejec = "valor_ejecutado_real_2025_cop"
+        etiqueta_precios = "COP constantes de 2025 (IPC DANE)"
+    else:
+        col_paa = "valor_paa_vigencia_sin_dup_atipico" if usar_base_ajustada else "valor_paa_vigencia"
+        col_ejec = "valor_ejecutado"
+        etiqueta_precios = "COP corrientes"
+
+    agg = (
+        df_resumen.groupby("anio", as_index=False)
+        .agg(
+            paa_cop=(col_paa, "sum"),
+            ejec_cop=(col_ejec, "sum"),
+            contratos=("n_contratos_con_cuantia", "sum"),
+        )
+        .sort_values("anio")
+    )
+    agg["paa_mm"] = agg["paa_cop"] / 1e9
+    agg["ejec_mm"] = agg["ejec_cop"] / 1e9
+    agg["pct_ejec"] = 100.0 * agg["ejec_cop"] / agg["paa_cop"].replace(0, np.nan)
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=agg["anio"].astype(str),
+            y=agg["paa_mm"],
+            name="Planeado en PAA (vigencia)",
+            marker=dict(color=PALETA["azul_planeado"], line=dict(color="white", width=1)),
+            text=[f"${v:,.0f} MM" for v in agg["paa_mm"]],
+            textposition="outside",
+            hovertemplate="<b>Vigencia %{x}</b><br>Planeado PAA: $%{y:,.2f} mil millones<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            x=agg["anio"].astype(str),
+            y=agg["ejec_mm"],
+            name="Ejecutado en SECOP II",
+            marker=dict(color=PALETA["cobre_ejecutado"], line=dict(color="white", width=1)),
+            text=[f"${v:,.0f} MM ({p:.0f}%)" for v, p in zip(agg["ejec_mm"], agg["pct_ejec"])],
+            textposition="outside",
+            hovertemplate="<b>Vigencia %{x}</b><br>Ejecutado SECOP II: $%{y:,.2f} mil millones<extra></extra>",
+        )
+    )
+
+    _aplicar_layout_estandar(
+        fig,
+        titulo="Dinámica anual: presupuesto planeado vs. ejecutado por vigencia (2022–2025)",
+        subtitulo=f"Agregado de las entidades seleccionadas en miles de millones de {etiqueta_precios}",
+        altura=480,
+        margen_superior=110,
+        margen_inferior=115,
+        y_fuente=-0.24,
+    )
+    fig.update_layout(barmode="group")
+    fig.update_yaxes(
+        title_text=f"Miles de millones ({etiqueta_precios})",
+        gridcolor=PALETA["grilla"],
+        range=[0, agg[["paa_mm", "ejec_mm"]].to_numpy().max() * 1.20],
+    )
+    fig.update_xaxes(title_text="Vigencia fiscal")
+    return fig
+
+
 def graficar_top_brechas_unspsc(
     df_seg: pd.DataFrame,
     top_n: int = 10,
@@ -407,7 +503,10 @@ def graficar_top_brechas_unspsc(
     agg["brecha_mm"] = (agg["ejec_cop"] - agg["paa_cop"]) / 1e9
     agg["paa_mm"] = agg["paa_cop"] / 1e9
     agg["ejec_mm"] = agg["ejec_cop"] / 1e9
-    agg["etiqueta"] = agg["codigo_segmento"] + " - " + agg["nombre_segmento"].str.slice(0, 42)
+    agg["etiqueta"] = [
+        _envolver_etiqueta(f"{cod} - {nom}", ancho=40)
+        for cod, nom in zip(agg["codigo_segmento"], agg["nombre_segmento"])
+    ]
     top = agg.nlargest(top_n, "volumen_total").sort_values("brecha_mm", ascending=True)
 
     colores = [PALETA["cobre_ejecutado"] if b >= 0 else PALETA["azul_planeado"] for b in top["brecha_mm"]]
@@ -420,9 +519,9 @@ def graficar_top_brechas_unspsc(
             text=[f"{b:+,.1f} MM" for b in top["brecha_mm"]],
             textposition="outside",
             cliponaxis=False,
-            customdata=np.stack([top["paa_mm"], top["ejec_mm"]], axis=-1),
+            customdata=np.stack([top["paa_mm"], top["ejec_mm"], top["nombre_segmento"]], axis=-1),
             hovertemplate=(
-                "<b>%{y}</b><br>"
+                "<b>%{customdata[2]}</b><br>"
                 "Planeado PAA: $%{customdata[0]:,.2f} MM<br>"
                 "Ejecutado SECOP II: $%{customdata[1]:,.2f} MM<br>"
                 "Brecha (Ejec − PAA): $%{x:+,.2f} MM<extra></extra>"
@@ -432,13 +531,16 @@ def graficar_top_brechas_unspsc(
     fig.add_vline(x=0, line_color="#1A202C", line_width=1.5)
     _aplicar_layout_estandar(
         fig,
-        titulo=f"Brecha sectorial (Ejecutado − Planeado) en los {top_n} principales segmentos UNSPSC (2022–2025)",
-        subtitulo=f"{etiqueta_precios}: valores negativos (azul) = subejecución; positivos (cobre) = sobreejecución",
-        altura=500,
+        titulo=f"Brecha por categoría en los {top_n} principales segmentos del Clasificador UNSPSC (2022–2025)",
+        subtitulo=f"{etiqueta_precios}: azul = subejecución frente al PAA; cobre = ejecución superior a lo planeado",
+        altura=max(560, 48 * top_n + 150),
+        margen_superior=105,
+        margen_inferior=120,
+        y_fuente=-0.22,
     )
-    fig.update_layout(showlegend=False, margin=dict(l=275, r=85, t=90, b=80))
-    rango_min = min(top["brecha_mm"].min() * 1.28, -50)
-    rango_max = max(top["brecha_mm"].max() * 1.28, 50)
+    fig.update_layout(showlegend=False, margin=dict(l=300, r=95, t=105, b=120))
+    rango_min = min(top["brecha_mm"].min() * 1.32, -50)
+    rango_max = max(top["brecha_mm"].max() * 1.32, 50)
     fig.update_xaxes(title_text=f"Brecha Ejecutado − Planeado ($ MM, {etiqueta_precios})", range=[rango_min, rango_max], gridcolor=PALETA["grilla"])
     return fig
 
@@ -538,11 +640,14 @@ def graficar_rubro5_antes_despues_ipc(df_antes_despues: pd.DataFrame) -> go.Figu
 
     _aplicar_layout_estandar(
         fig,
-        titulo="Efecto de la Mejora IA #1 (Deflactación IPC DANE base 2025 = 100): Antes vs. Después",
-        subtitulo="Deflactar revela una subejecución real más profunda y corrige ~20,8% de inflación acumulada entre 2022 y 2025",
-        altura=490,
+        titulo="Mejora IA #1 — Ajuste por inflación (IPC DANE, base 2025 = 100): Antes vs. Después",
+        subtitulo="Convierte pesos de 2022–2024 a poder adquisitivo de 2025 (+20,8% de inflación acumulada) para comparar en moneda real",
+        altura=520,
+        margen_superior=125,
+        margen_inferior=115,
+        y_fuente=-0.24,
     )
-    fig.update_layout(barmode="group", margin=dict(l=120, r=80, t=100, b=85))
+    fig.update_layout(barmode="group", margin=dict(l=115, r=85, t=125, b=115), legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1.0))
 
     min_b = min(float(sub[["brecha_nominal_mm", "brecha_real_2025_mm"]].to_numpy().min()) * 1.32, -100.0)
     max_b = max(float(sub[["brecha_nominal_mm", "brecha_real_2025_mm"]].to_numpy().max()) * 1.32, 60.0)
@@ -603,21 +708,24 @@ def graficar_rubro5_ejecucion_vs_duncan(df_resumen: pd.DataFrame) -> go.Figure:
         y=20,
         line_dash="dash",
         line_color=PALETA["rojo_alerta"],
-        annotation_text="Umbral 20% de reasignación composicional (Duncan)",
-        annotation_position="bottom right",
+        annotation_text="Referencia: > 20% del gasto cambió de sector UNSPSC frente al PAA",
+        annotation_position="top left",
     )
 
     _aplicar_layout_estandar(
         fig,
-        titulo="Efecto de la Mejora IA #2: Ejecución agregada vs. Reasignación sectorial de Duncan (2022–2025)",
-        subtitulo="Puntos cercanos a X = 100% pero con Y > 20% evidencian compensación entre rubros UNSPSC oculta en el indicador base",
-        altura=500,
+        titulo="Mejora IA #2 — Ejecución total (%) vs. Reasignación entre sectores (Índice de Duncan)",
+        subtitulo="Eje Y = % del presupuesto que cambió de categoría UNSPSC frente al plan (ej. Y > 20% = alta reasignación interna)",
+        altura=520,
+        margen_superior=115,
+        margen_inferior=115,
+        y_fuente=-0.24,
     )
     fig.update_xaxes(title_text="Tasa de ejecución agregada sobre PAA ajustado (%)", ticksuffix="%", gridcolor=PALETA["grilla"])
     fig.update_yaxes(
-        title_text="Índice de Disimilitud de Duncan (% reasignado entre segmentos)",
+        title_text="% del gasto reasignado entre categorías UNSPSC (Duncan)",
         ticksuffix="%",
-        range=[0, max(float(df_resumen["duncan_pct"].max()) * 1.18, 35.0)],
+        range=[0, max(float(df_resumen["duncan_pct"].max()) * 1.22, 38.0)],
         gridcolor=PALETA["grilla"],
     )
     return fig
